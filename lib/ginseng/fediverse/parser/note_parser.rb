@@ -10,10 +10,18 @@ module Ginseng
         return MisskeyService.new rescue MeisskeyService.new
       end
 
+      # 🔴 **読めない候補は飛ばす (#346)。** `URI.scan`（pooza/ginseng-core#779）と同じ扱い。
+      # 本文の URL らしき文字列は利用側が選べない入力なので、1 つ読めないだけで全体を例外にしない。
+      # ⚠ `()` で切るのは MFM のリンク記法のため。`URI.scan` へ寄せると拾う範囲が変わるので寄せていない。
+      # ⚠ yield は rescue の外に置く。利用側のブロックが上げた `InvalidURIError` まで飲まない。
       def uris(&block)
         return enum_for(__method__) unless block
         text.scan(%r{https?://[^()[:space:]]+}) do |link|
-          yield Ginseng::URI.parse(link.gsub(/[[:cntrl:]]/, ''))
+          uri = Ginseng::URI.parse(link.gsub(/[[:cntrl:]]/, ''))
+        rescue Addressable::URI::InvalidURIError
+          next
+        else
+          yield uri
         end
       end
 
