@@ -41,6 +41,22 @@ module Ginseng
         assert_equal(['https://example.com/path'], @parser.uris.map(&:to_s))
       end
 
+      # 🔴 **読めない候補があっても、残りを拾って例外にしない (#346)。**
+      def test_uris_skips_unparsable_candidates
+        ['https://example.com:99999/a', 'https://[example.com]/a', 'https://evil.example\\@good.example/'].each do |bad|
+          assert_raises(Addressable::URI::InvalidURIError) {Ginseng::URI.parse(bad)}
+          @parser.text = "見て https://example.com/a と #{bad} と https://example.com/b"
+
+          assert_equal(['https://example.com/a', 'https://example.com/b'], @parser.uris.map(&:to_s))
+        end
+
+        # ⚠ 利用側のブロックが上げたものは飲まない。
+        @parser.text = 'https://example.com/a'
+        assert_raises(Addressable::URI::InvalidURIError) do
+          @parser.uris {|_| raise Addressable::URI::InvalidURIError}
+        end
+      end
+
       def test_nokogiri
         assert_kind_of(
           [Nokogiri::HTML4::Document, Nokogiri::HTML5::Document, Nokogiri::XML::Document],
