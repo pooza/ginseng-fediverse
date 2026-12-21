@@ -190,6 +190,15 @@ module Ginseng
         end
       end
 
+      # ⚠ ZWNJ で終わる名前がタグかどうかは、ZWNJ が `[[:word:]]` に入る版かどうかで決まる。
+      def test_escape_sigils_middle_dots_before_a_trailing_zwnj
+        name = "1・・\u200c"
+        expected = "\u200c".match?(/[[:word:]]/) ? "# #{name}" : "##{name}"
+
+        assert_equal(expected, Service.escape_sigils("##{name}"))
+        assert_equal(expected, MastodonService.escape_sigils("##{name}"))
+      end
+
       # ⚠ 中黒の後ろに語字が無ければ、Mastodon はタグにしない。
       def test_escape_sigils_keeps_a_trailing_middle_dot
         ['#1・', '#・1', '#・'].each do |text|
