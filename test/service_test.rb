@@ -146,6 +146,7 @@ module Ginseng
           [' #a', '·' * 200].join * 1500,
           [' #1', '·' * 300].join * 1000,
           [' #1', "\u0301" * 300].join * 1000,
+          [' #1', '・' * 300].join * 1000,
           [' #', '1' * 300].join * 2000,
           " #1#{'·' * 300_000}",
           " #1#{"\u0301" * 300_000}",
@@ -170,6 +171,31 @@ module Ginseng
 
         assert_equal(expected, Service.escape_sigils(text))
         assert_equal(expected, MastodonService.escape_sigils(text))
+      end
+
+      # 🔴 **中黒 `・` を区切りにした名前も区切る (#354)。**抽出では外しているが（#275）、
+      # Mastodon も Misskey もタグにする。
+      def test_escape_sigils_covers_names_with_a_middle_dot
+        {
+          '#2・5次元' => '# 2・5次元',
+          '#1・2' => '# 1・2',
+          '#1・・2' => '# 1・・2',
+          "#1・\u200c·2" => "# 1・\u200c·2",
+          '#_・1' => '# _・1',
+          '＃2・5次元' => '＃ 2・5次元',
+          '#プリキュア・オールスターズ' => '# プリキュア・オールスターズ',
+        }.each do |src, expected|
+          assert_equal(expected, Service.escape_sigils(src))
+          assert_equal(expected, MastodonService.escape_sigils(src))
+        end
+      end
+
+      # ⚠ 中黒の後ろに語字が無ければ、Mastodon はタグにしない。
+      def test_escape_sigils_keeps_a_trailing_middle_dot
+        ['#1・', '#・1', '#・'].each do |text|
+          assert_equal(text, Service.escape_sigils(text))
+          assert_equal(text, MastodonService.escape_sigils(text))
+        end
       end
 
       # ⚠ 無毒化は名前の長さに上限を持たない。`name` の上限（30 字 × 2）は抽出の都合。
@@ -290,6 +316,8 @@ module Ginseng
       # 扱わないので、`ſ@admin` はメンションになる。
       def test_escape_sigils_long_s
         assert_equal('ſ@ admin', Service.escape_sigils('ſ@admin'))
+        assert_equal('ſ# tag', Service.escape_sigils('ſ#tag'))
+        assert_equal("\u212A# tag", Service.escape_sigils("\u212A#tag"))
         assert_equal('https://xſ/@ admin', Service.escape_sigils('https://xſ/@admin'))
       end
 

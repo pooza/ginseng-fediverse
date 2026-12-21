@@ -96,10 +96,9 @@ module Ginseng
         assert_equal('＃123', '＃123'.escape_toot)
       end
 
-      # 🔴🔴 **中黒 `・` は区切りに入れない（Mastodon と意図してずらす・#275）。**
-      # ⚠⚠ 入れると `TagContainer` の生成側が回り、`#プリキュア_オールスターズ` という
-      # **別のタグが生える**。⚠ この期待値が例外を守っている。
-      def test_escape_toot_stops_at_middle_dot
+      # ⚠ 中黒の後ろは書き換えない。中黒を抽出の区切りに入れない取り決め（#275）は
+      # `TagContainerTest#test_scan_stops_at_middle_dot` が守る。
+      def test_escape_toot_keeps_what_follows_a_middle_dot
         assert_equal('# プリキュア・オールスターズ', '#プリキュア・オールスターズ'.escape_toot)
       end
     end
