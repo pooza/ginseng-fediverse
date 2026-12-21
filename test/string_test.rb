@@ -48,47 +48,6 @@ module Ginseng
         assert_equal('# あ# い', '#あ#い'.escape_toot, '隣り合う 2 つ目も塞ぐこと')
       end
 
-      # 🔴🔴 **区切り（`·` / ZWNJ）の連なりを並べた本文で時間がかからないこと (#350)。**
-      #
-      # ⚠⚠ `sanitize_status` は遠隔のフィード本文に当たるので、遅いと DoS になる。
-      # 抽出用のタグ名を当てると 1 か所で 30 × 30 通りほど試し、この本文に 10 秒以上かかる
-      # （いまは 0.1 秒ほど）。
-      def test_escape_toot_is_fast_on_separator_runs
-        text = [' #a', '·' * 200].join * 1500
-
-        [Service, MastodonService].each do |service|
-          started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-          service.escape_sigils(text)
-
-          assert_operator(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started, :<, 5, service.name)
-        end
-      end
-
-      # 数字だけの名前は往復せずに落とす (#350)。外すと、この本文で `hashtag/timeout` に当たる。
-      def test_escape_toot_is_fast_on_digit_runs
-        text = " ##{'1' * 300}" * 2000
-
-        assert_equal(text, Service.escape_sigils(text))
-        assert_equal(text, MastodonService.escape_sigils(text))
-      end
-
-      # 🔴 **抽出がタグと読む名前は、無毒化でも必ず区切る (#350)。**名前のパターンを分けたので、
-      # 無毒化の側だけ狭まると素通りする。
-      def test_escape_toot_covers_every_name_the_parser_reads
-        ['a', 'タグ', '1a', '_a', '1_2', '1·2', '1·_', '___', "1\u200c2", '1··2', 'a·', '·1a'].each do |name|
-          text = "##{name}"
-          expected = text.match?(Parser.hashtag_pattern) ? "# #{name}" : text
-
-          assert_equal(expected, Service.escape_sigils(text))
-          assert_equal(expected, MastodonService.escape_sigils(text))
-        end
-      end
-
-      # ⚠ 名前の長さに上限を持たない。`name` の上限（30 字 × 2）は抽出の都合。
-      def test_escape_toot_covers_a_name_after_a_long_run
-        assert_equal("# 1#{'·' * 100}2", "#1#{'·' * 100}2".escape_toot)
-      end
-
       # 🔴🔴 **広げすぎない。** ⚠⚠ 直前が ASCII 英数なら **mfm-js はタグにしない**ので、
       # 置換すると**守る相手がいないまま本文を壊す**（#273 の `H@ppy` と同じ形）。
       def test_escape_toot_does_not_break_what_nobody_linkifies

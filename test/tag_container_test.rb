@@ -76,6 +76,13 @@ module Ginseng
         assert_equal(Set['プリキュア'], TagContainer.scan('#プリキュア・オールスターズ'))
       end
 
+      # 🔴 **名前の繰り返しの上限（30 字 × 2）を外さない (#350)。**外すと、区切りの連なりを並べた
+      # 本文で二次爆発する（`hashtag/name`）。
+      def test_scan_limits_the_length_of_a_name
+        assert_equal(Set["1#{"\u00B7" * 61}2"], TagContainer.scan("#1#{"\u00B7" * 61}2"))
+        assert_equal(Set[], TagContainer.scan("#1#{"\u00B7" * 62}2"))
+      end
+
       # ⚠ **区切り文字は Mastodon の写し (#275)。** U+00B7（ラテンの中点）と
       # U+200C（ZWNJ）はタグ名の途中に入れる。
       def test_scan_allows_mastodon_separators

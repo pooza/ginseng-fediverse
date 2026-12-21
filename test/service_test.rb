@@ -138,6 +138,48 @@ module Ginseng
         assert_equal('', Service.escape_sigils(''))
       end
 
+      # 🔴🔴 **細工した本文で時間がかからないこと (#350)。**`sanitize_status` は遠隔のフィード本文に
+      # 当たるので、遅いと DoS になり、`hashtag/timeout`（1 秒）に当たると投稿できない。
+      # ⚠ 前の形は、どれかの本文で 5 秒を超えるか `Regexp::TimeoutError` になる（いまは各 0.2 秒以下）。
+      def test_escape_sigils_is_fast_on_crafted_runs
+        [
+          [' #a', '·' * 200].join * 1500,
+          [' #1', '·' * 300].join * 1000,
+          [' #1', "\u0301" * 300].join * 1000,
+          [' #', '1' * 300].join * 2000,
+          " #1#{'·' * 300_000}",
+          " #1#{"\u0301" * 300_000}",
+        ].each do |text|
+          [Service, MastodonService].each do |service|
+            started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+            service.escape_sigils(text)
+
+            assert_operator(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started, :<, 5, "#{service.name} #{text[0, 5]}")
+          end
+        end
+      end
+
+      # 🔴 **抽出がタグと読む名前は、無毒化でも必ず区切る (#350)。**名前のパターンを分けたので、
+      # 無毒化の側だけ狭まると素通りし、広がると本文を壊す。5 字までの組み合わせを全部見る。
+      def test_escape_sigils_agrees_with_the_parser_on_names
+        chars = ['1', 'a', '_', '·', "\u200c", "\u0301", '-']
+        pattern = Parser.hashtag_pattern
+        names = (1..5).flat_map {|n| chars.repeated_permutation(n).map(&:join)}
+        text = names.map {|name| "##{name}"}.join("\n")
+        expected = names.map {|name| pattern.match?("##{name}") ? "# #{name}" : "##{name}"}.join("\n")
+
+        assert_equal(expected, Service.escape_sigils(text))
+        assert_equal(expected, MastodonService.escape_sigils(text))
+      end
+
+      # ⚠ 無毒化は名前の長さに上限を持たない。`name` の上限（30 字 × 2）は抽出の都合。
+      def test_escape_sigils_covers_a_name_after_a_long_run
+        text = "#1#{'·' * 100}2"
+
+        assert_equal(text.sub('#', '# '), Service.escape_sigils(text))
+        assert_equal(text.sub('#', '# '), MastodonService.escape_sigils(text))
+      end
+
       # 🔴🔴 **`@` の境界が抽出用のままで、Misskey がメンションにする形を素通りしていた。**
       # ⚠⚠ mfm-js は**直前が ASCII 英数のときだけ**メンションにしない（実測 0.26.0）ので、
       # 和文字・`_`・`/`（`曲/@admin`・#295）の直後の `@` も通知が飛ぶ。⚠ 曲名・アーティスト名は第三者が付ける。
