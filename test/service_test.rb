@@ -140,7 +140,7 @@ module Ginseng
 
       # 🔴🔴 **`@` の境界が抽出用のままで、Misskey がメンションにする形を素通りしていた。**
       # ⚠⚠ mfm-js は**直前が ASCII 英数のときだけ**メンションにしない（実測 0.26.0）ので、
-      # 和文字・`_` の直後の `@` も通知が飛ぶ。⚠ 曲名・アーティスト名は第三者が付ける。
+      # 和文字・`_`・`/`（`曲/@admin`・#295）の直後の `@` も通知が飛ぶ。⚠ 曲名・アーティスト名は第三者が付ける。
       def test_escape_sigils_acct_on_misskey_boundary
         assert_equal('ラブ@ pooza', Service.escape_sigils('ラブ@pooza'))
         assert_equal('_@ admin', Service.escape_sigils('_@admin'))
@@ -157,6 +157,37 @@ module Ginseng
         assert_equal('info@example.com', Service.escape_sigils('info@example.com'))
         assert_equal('ラブ＠pooza', Service.escape_sigils('ラブ＠pooza'))
         assert_equal('https://mstdn.example.com/@pooza', Service.escape_sigils('https://mstdn.example.com/@pooza'))
+      end
+
+      # 🔴 **ハッシュタグも `/` の直後を区切る (#297)。**mfm-js は `曲/#タグ` もタグにする（実測 0.28.0）。
+      def test_escape_sigils_hashtag_after_slash
+        assert_equal('曲/# タグ', Service.escape_sigils('曲/#タグ'))
+        assert_equal('a/# tag', Service.escape_sigils('a/#tag'))
+        assert_equal('example.com/# anchor', Service.escape_sigils('example.com/#anchor'))
+        assert_equal('HTTPS://x/# anchor', Service.escape_sigils('HTTPS://x/#anchor'))
+        assert_equal('a#b', Service.escape_sigils('a#b'))
+        assert_equal('https://example.com/#anchor', Service.escape_sigils('https://example.com/#anchor'))
+      end
+
+      # 対になる括弧は mfm-js も URL に含めるので、その先を区切らない (#297)。
+      def test_escape_sigils_keeps_urls_with_paired_brackets
+        [
+          'https://a.com/(x)/@admin', 'https://a.com/[x]/@admin', 'https://a.com/()/@admin',
+          'https://en.wikipedia.org/wiki/Foo_(song)#History', 'https://a.com/(@admin)', 'https://a.com/[#tag]'
+        ].each do |text|
+          assert_equal(text, Service.escape_sigils(text))
+        end
+      end
+
+      # 🔴 対にならない括弧の先は URL ではなく、`@` がメンションになる (#297)。
+      # ⚠ 入れ子は mfm-js の上限しだいで URL から外れるので、区切る側に倒す。
+      def test_escape_sigils_breaks_after_unpaired_brackets
+        assert_equal('https://a.com)@ admin', Service.escape_sigils('https://a.com)@admin'))
+        assert_equal('https://a.com/(x/@ admin', Service.escape_sigils('https://a.com/(x/@admin'))
+        assert_equal('(https://a.com/x)@ admin', Service.escape_sigils('(https://a.com/x)@admin'))
+        assert_equal('https://a.com/(x]/@ admin', Service.escape_sigils('https://a.com/(x]/@admin'))
+        assert_equal('https://a.com/((x))/@ admin', Service.escape_sigils('https://a.com/((x))/@admin'))
+        assert_equal('https://a.com/(曲)/@ admin', Service.escape_sigils('https://a.com/(曲)/@admin'))
       end
 
       # 🔴 **URL の途中は区切らない（#290 Codex P2）。**境界を広げたぶん、`_@` `_#` が
