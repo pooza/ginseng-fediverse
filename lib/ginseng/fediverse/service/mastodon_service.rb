@@ -11,7 +11,7 @@ module Ginseng
       def self.escape_sigils(text)
         text = Text.to_utf8(text, "#{name}.#{__callee__}")
         return escape_sigils_outside_url(text,
-          [Parser.hashtag_pattern, Parser.mastodon_acct_sigil_pattern])
+          [Parser.mastodon_hashtag_sigil_pattern, Parser.mastodon_acct_sigil_pattern])
       end
 
       def nodeinfo
