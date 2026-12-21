@@ -155,7 +155,8 @@ module Ginseng
 
       # 本文を投稿先に再解釈させないための**無毒化**用パターン (#275)。
       #
-      # ⚠⚠ **タグ名は抽出と共有し、境界（直前の条件）だけ広く取る。**
+      # ⚠⚠ **境界（直前の条件）を抽出より広く取る。**タグ名は抽出と同じものに当たり、終わりだけ
+      # 数えない（`hashtag/sigil_name`・#350）。
       # 🔴 **無毒化と抽出は安全側の向きが逆** — 抽出は「正確」、無毒化は「広く」。
       #
       # ⚠⚠ **相手は Mastodon だけではないので、境界を Mastodon へ揃えると穴が開く**。
@@ -170,9 +171,14 @@ module Ginseng
         return create_hashtag_pattern(Config.instance['/hashtag/sigil_pattern'])
       end
 
-      # ⚠ `%{name}` を展開する。🔴 **ブロック形式で渡すこと** —
+      # Mastodon 向けの無毒化用パターン (#350)。境界は抽出と同じで、名前の終わりは数えない。
+      def self.mastodon_hashtag_sigil_pattern
+        return create_hashtag_pattern(Config.instance['/hashtag/mastodon_sigil_pattern'])
+      end
+
+      # ⚠ `%{name}` と `%{sigil_name}` を展開する。🔴 **ブロック形式で渡すこと** —
       # 置換文字列に渡すと `\\` や `\1` が後方参照・エスケープとして食われる。
-      # ⚠ `%{name}` を含まないパターン（利用側の上書き）はそのまま通る。
+      # ⚠ どちらも含まないパターン（利用側の上書き）はそのまま通る。
       #
       # 🔴🔴 **`timeout:` を必ず立てる（リリース前レビューの赤）。** ⚠⚠ タグ名は
       # Mastodon の `HASHTAG_FIRST_SEQUENCE` の写しで、**区切り（`·` / ZWNJ）が
@@ -183,11 +189,11 @@ module Ginseng
       # RSS の `title` / iCal の `description`。長さの上限は無い）。
       # ⚠⚠ **握り潰さない** — 無毒化できなかった本文を黙って投稿するほうが危ない。
       def self.create_hashtag_pattern(pattern)
-        name = Config.instance['/hashtag/name']
+        config = Config.instance
         return Regexp.new(
-          pattern.gsub('%{name}') {name},
+          pattern.gsub(/%{(sigil_name|name)}/) {config["/hashtag/#{Regexp.last_match(1)}"]},
           Regexp::IGNORECASE,
-          timeout: Config.instance['/hashtag/timeout'],
+          timeout: config['/hashtag/timeout'],
         )
       end
 

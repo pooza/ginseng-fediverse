@@ -38,7 +38,7 @@ sigil:
   # Service.escape_sigils で見る。
   url_pattern: https?://(?:[.,a-zA-Z0-9_/:%#@$&?!~=+\-]|\([.,a-zA-Z0-9_/:%#@$&?!~=+\-]*\))+
 hashtag:
-  # タグ名の部分。⚠ **抽出と無毒化で共有する**（`%{name}` へ埋め込む）。
+  # タグ名の部分。⚠ **抽出に使う**（`%{name}` へ埋め込む）。無毒化は下の `sigil_name`。
   # ⚠⚠ Mastodon v4.7.2 の `HASHTAG_FIRST_SEQUENCE` / `HASHTAG_LAST_SEQUENCE` の写し。
   # 区切りは `_` と U+00B7（ラテンの中点）と U+200C（ZWNJ）だけで、
   # 🔴 **中黒 U+30FB は意図して入れていない**（理由は lib/ginseng/fediverse/parser.rb の
@@ -47,12 +47,15 @@ hashtag:
   # ⚠⚠ 区切り（`·` / ZWNJ）は `[[:word:]]` ではないのに途中に許されるので、
   # **上限が無いと `#a` のあとに区切りが続く本文で二次爆発する**（実測: 30KB で
   # 12.7 秒 → 上限を置くと 0.64 秒で、以降は長さに比例する）。
-  # ⚠ 上流は自分のユーザーが書いた上限付きの本文にしか当てないが、こちらは
-  # `sanitize_status` 経由で**遠隔のフィード本文**に当たる。
-  # ⚠⚠ **無毒化の安全性は落ちない** — 入れるのは印の直後の空白なので、
-  # 名前をどこまで数えたかは結果に効かない。効くのは抽出（長すぎるタグ名）だけ。
   name: (?:[[:word:]_][[:word:]_\u00b7\u200c]{0,30}[[:alpha:]_\u00b7\u200c][[:word:]_\u00b7\u200c]{0,30}[[:word:]_]|[[:word:]_]*[[:alpha:]][[:word:]_]*)
-  # 抽出と Mastodon 向けの無毒化（#321）に使う。⚠ **Mastodon の `HASHTAG_RE` と同じ境界**（行頭か空白の直後だけ）。
+  # 無毒化で「印の後ろにタグ名があるか」だけを見る形 (#350)。`%{sigil_name}` へ埋め込む。
+  # 🔴 `name` を使うと、`#a·····` のような区切りの連なりで 1 か所あたり 30 × 30 通りを試し、
+  # 遠隔のフィード本文 12KB で 0.6 秒かかる。無毒化は印の直後に空白を入れるだけで、
+  # 名前の終わりは要らないので、連なりを 1 往復するだけで決まる形にしている。
+  # ⚠ `name` に当たるものには必ず当たること（狭めると素通りする）。広いのは、区切りか数字が 31 字以上続く名前だけ。
+  # ⚠ 先頭の否定先読みは速さのため。数字だけの名前はどのみち当たらないので、往復せずに落とす。
+  sigil_name: (?![[:digit:]]++(?![[:word:]\u00b7\u200c]))(?:[[:word:]]*?[[:alpha:]]|[[:word:]][[:word:]\u00b7\u200c]*[[:alpha:]_\u00b7\u200c][[:word:]])
+  # 抽出に使う。⚠ **Mastodon の `HASHTAG_RE` と同じ境界**（行頭か空白の直後だけ）。
   pattern: (?<=^|[[:space:]])[#＃](%{name})
   # 無毒化用。⚠⚠ **境界は印ごとに違う — 「どちらかの投稿先がリンク化する形」の和集合**。
   # 半角 `#` は広い：Misskey（mfm-js）は**直前が ASCII 英数でなければ**タグにするので、
@@ -73,7 +76,9 @@ hashtag:
   # （理由は lib/ginseng/fediverse/parser.rb の `create_hashtag_pattern`）。
   # ⚠ 普通の本文は 2,500 文字で 0.0015 秒なので、1 秒は十分に余裕がある。
   timeout: 1.0
-  sigil_pattern: (?:(?<![a-zA-Z0-9])#|(?<=^|[[:space:]])＃)(%{name})
+  sigil_pattern: (?:(?<![a-zA-Z0-9])#|(?<=^|[[:space:]])＃)(%{sigil_name})
+  # Mastodon 向けの無毒化用 (#321 / #350)。境界は `pattern` と同じ。
+  mastodon_sigil_pattern: (?<=^|[[:space:]])[#＃](%{sigil_name})
 mastodon:
   followees:
     limit: 500
@@ -108,7 +113,7 @@ package:
     - tkoishi@b-shock.co.jp
   license: MIT
   url: https://github.com/pooza/ginseng-fediverse
-  version: 10.0.3
+  version: 10.0.4
 parser:
   note:
     url:
