@@ -70,8 +70,8 @@ module Ginseng
         assert_equal('bug1#2', 'bug1#2'.escape_toot)
       end
 
-      # ⚠ **`/` の直後だけは残す。** 🔴 URL のアンカーを壊すし、mfm 側も URL として
-      # 食うので**守る相手がいない**。
+      # ⚠ **URL の中のアンカーは残す。**`sigil/url_pattern` で URL ごと除外する。mfm 側も
+      # URL として食うので**守る相手がいない**（URL の外の `曲/#タグ` は区切る・#297）。
       def test_escape_toot_leaves_a_url_anchor_alone
         assert_equal('https://example.com/#anchor', 'https://example.com/#anchor'.escape_toot)
       end

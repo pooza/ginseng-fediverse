@@ -169,14 +169,25 @@ module Ginseng
         assert_equal('https://example.com/#anchor', Service.escape_sigils('https://example.com/#anchor'))
       end
 
-      # 対になる括弧は mfm-js も URL に含めるので、その先を区切らない (#297)。
-      def test_escape_sigils_keeps_urls_with_paired_brackets
+      # 対になる `()` は mfm-js も URL に含めるので、その先を区切らない (#297)。
+      def test_escape_sigils_keeps_urls_with_paired_parentheses
         [
-          'https://a.com/(x)/@admin', 'https://a.com/[x]/@admin', 'https://a.com/()/@admin',
-          'https://en.wikipedia.org/wiki/Foo_(song)#History', 'https://a.com/(@admin)', 'https://a.com/[#tag]'
+          'https://a.com/(x)/@admin', 'https://a.com/()/@admin',
+          'https://en.wikipedia.org/wiki/Foo_(song)#History', 'https://a.com/(@admin)'
         ].each do |text|
           assert_equal(text, Service.escape_sigils(text))
         end
+      end
+
+      # 🔴 **`[]` は対でも URL に含めない (#297)。**`]` がリンクのラベルや fn を閉じると、
+      # その先の `@` `#` がメンション・タグになる（実測 0.28.0）。
+      def test_escape_sigils_breaks_after_square_brackets
+        assert_equal('[https://a.com/[x](https://b.com)@ admin', Service.escape_sigils('[https://a.com/[x](https://b.com)@admin'))
+        assert_equal('[曲 https://a.com/[x](https://b.com)# tag', Service.escape_sigils('[曲 https://a.com/[x](https://b.com)#tag'))
+        # ネストの上限（Misskey は 20）では、URL の途中の `]` で fn が閉じる
+        nested = "#{'$[x ' * 20}https://a.com/[x]"
+
+        assert_equal("#{nested}@ admin", Service.escape_sigils("#{nested}@admin"))
       end
 
       # 🔴 対にならない括弧の先は URL ではなく、`@` がメンションになる (#297)。
