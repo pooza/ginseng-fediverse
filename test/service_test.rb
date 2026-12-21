@@ -162,6 +162,7 @@ module Ginseng
 
       # 🔴 **抽出がタグと読む名前は、無毒化でも必ず区切る (#350)。**名前のパターンを分けたので、
       # 無毒化の側だけ狭まると素通りし、広がると本文を壊す。5 字までの組み合わせを全部見る。
+      # ⚠ 中黒は意図して抽出と違えてある（#354）ので、ここの文字には入れない。
       def test_escape_sigils_agrees_with_the_parser_on_names
         chars = ['1', 'a', '_', '·', "\u200c", "\u0301", '-']
         pattern = Parser.hashtag_pattern
@@ -199,7 +200,8 @@ module Ginseng
         assert_equal(expected, MastodonService.escape_sigils("##{name}"))
       end
 
-      # ⚠ 中黒の後ろに語字が無ければ、Mastodon はタグにしない。
+      # ⚠ 中黒で始まる名前と、中黒の後ろに語字が無い名前を、Mastodon はタグにしない。
+      # Misskey はタグにするが、`#-tag` などと同じく限界として引き受けている（`Service.escape_sigils`）。
       def test_escape_sigils_keeps_a_trailing_middle_dot
         ['#1・', '#・1', '#・'].each do |text|
           assert_equal(text, Service.escape_sigils(text))
@@ -243,6 +245,8 @@ module Ginseng
         assert_equal('example.com/# anchor', Service.escape_sigils('example.com/#anchor'))
         assert_equal('HTTPS://x/# anchor', Service.escape_sigils('HTTPS://x/#anchor'))
         assert_equal('a#b', Service.escape_sigils('a#b'))
+        assert_equal('EPA#タグ', Service.escape_sigils('EPA#タグ'))
+        assert_equal('EP1#タグ', Service.escape_sigils('EP1#タグ'))
         assert_equal('https://example.com/#anchor', Service.escape_sigils('https://example.com/#anchor'))
       end
 
