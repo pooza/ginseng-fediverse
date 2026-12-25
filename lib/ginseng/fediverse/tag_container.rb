@@ -40,9 +40,7 @@ module Ginseng
       # ⚠ **`café` と `cafe` は同じと答える (#294)。** Mastodon がタグ名をそう畳んで返すため。
       # Misskey は畳まないので、2 つを別のタグとして扱うが、答えは投稿先で変えない。
       def member?(tag)
-        key = tag_key(normalize(self.class.to_utf8(tag, entry_label)))
-        return false if key.empty?
-        return stored_keys.include?(key)
+        return stored_keys.intersect?(tag_keys(normalize(self.class.to_utf8(tag, entry_label))))
       end
 
       def merge(words)
@@ -142,15 +140,20 @@ module Ginseng
       # 新しく生む（`Ŀ` → `l·`、`क़` → `क` ＋ヌクタ）。問い合わせの `l·` の `·` は最初の畳みで
       # 消えるのに、格納側の `·` は NFKC のあとで生まれるので残る。畳み直さないと非対称になる。
       #
-      # 🔴 **NFKC で生まれた使えない文字は、畳み直す前に消す (#294)。** Mastodon は消すが、
-      # `create_tag` は語の途中だと `_` に置き換える（`İstanbul` → `i_stanbul`）。
+      # 🔴 **正規化で生まれた使えない文字は、消した形と消さない形の両方を持つ (#294)。**
+      # `İ` は小文字化で `i` ＋ U+0307 に、`क़` は NFKC で `क` ＋ヌクタに分かれる。Mastodon は
+      # 消して返し、Misskey は残して返す（残ると、語の途中では `create_tag` が `_` にする）。
       #
       # ⚠ アクセントを落とすのは最後 (#294)。`create_tag` は英数字の並びを見て `_` を入れるので、
       # 先に落とすと、出力されるタグと区切りがずれる。
-      def tag_key(word)
-        word = create_tag(word).to_s.unicode_normalize(:nfkc).downcase.gsub(INVALID_CHARS, '')
-        word = create_tag(word).to_s.delete_prefix('#')
-        return word.tr(NON_ASCII_CHARS, EQUIVALENT_ASCII_CHARS)
+      def tag_keys(word)
+        word = create_tag(word).to_s.delete_prefix('#').unicode_normalize(:nfkc).downcase
+        words = [word.gsub(INVALID_CHARS, ''), word].uniq
+        return words.filter_map {|v| fold_tag(v).presence}.to_set
+      end
+
+      def fold_tag(word)
+        return create_tag(word).to_s.delete_prefix('#').tr(NON_ASCII_CHARS, EQUIVALENT_ASCII_CHARS)
       end
 
       # ⚠ **格納側のキーは覚えておく。** 毎回全要素を畳むと、応答のタグを `member?` で
@@ -160,7 +163,7 @@ module Ginseng
       def stored_keys
         digest = hash
         return @stored_keys.last if @stored_keys&.first == digest
-        @stored_keys = [digest, filter_map {|v| tag_key(v).presence}.to_set]
+        @stored_keys = [digest, flat_map {|v| tag_keys(v).to_a}.to_set]
         return @stored_keys.last
       end
 

@@ -286,15 +286,40 @@ module Ginseng
         assert_false(member)
       end
 
-      # 🔴 **NFKC で生まれた使えない文字を、Mastodon は消して返す (#294)。** `_` には置き換えない。
-      def test_member_characters_removed_in_the_middle
-        {'İstanbul' => 'istanbul', "ab\u0958cd" => "ab\u0915cd"}.each do |stored, name|
+      # 🔴 **正規化で生まれた使えない文字を、Mastodon は消し、Misskey は残して返す (#294)。**
+      def test_member_characters_introduced_in_the_middle
+        {'İstanbul' => ['istanbul', "i\u0307stanbul"], "ab\u0958cd" => ["ab\u0915cd", "ab\u0915\u093Ccd"],
+         'coŀlecció' => ["col\u00B7leccio", "col\u00B7lecció"]}.each do |stored, names|
           container = TagContainer.new([stored])
-          [stored, name].each do |query|
+          [stored, *names].each do |query|
             member = container.member?(query)
 
             assert_true(member, "#{stored} / #{query}")
           end
+        end
+        # ⚠ 区切りの `_` と `·` は消さない。
+        {'foo bar' => 'foobar', 'coŀlecció' => 'colleccio'}.each do |stored, name|
+          member = TagContainer.new([stored]).member?(name)
+
+          assert_false(member, stored)
+        end
+      end
+
+      # ⚠ **写した表を 1 文字ずつ確かめる (#294)。** 分解してアクセントを落とせない文字だけ手で並べる。
+      def test_member_folds_the_same_letters_as_mastodon
+        special = {
+          'Ð' => 'd', 'ð' => 'd', 'Đ' => 'd', 'đ' => 'd', 'Ħ' => 'h', 'ħ' => 'h', 'ı' => 'i', 'ĸ' => 'k',
+          'Ł' => 'l', 'ł' => 'l', 'Ŋ' => 'n', 'ŋ' => 'n', 'Ø' => 'o', 'ø' => 'o', 'Ŧ' => 't', 'ŧ' => 't'
+        }
+        ("\u00C0".."\u017E").grep(/[[:alpha:]]/).grep_v(/[ŉĿŀĲĳ]/).each do |letter|
+          base = special[letter] || letter.unicode_normalize(:nfd).delete("\u0300-\u036F").downcase
+          member = TagContainer.new(["x#{letter}x"]).member?("x#{base}x")
+
+          assert_true(member, letter)
+          next if base.ascii_only?
+          folded = ('a'..'z').any? {|v| TagContainer.new(["x#{letter}x"]).member?("x#{v}x")}
+
+          assert_false(folded, letter)
         end
       end
 
