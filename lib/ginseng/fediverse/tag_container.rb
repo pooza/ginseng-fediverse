@@ -3,6 +3,20 @@ module Ginseng
     class TagContainer < Set
       include Package
 
+      # Mastodon v5.0.4 の `ASCIIFolding`（`app/lib/ascii_folding.rb`）の写し (#294)。1 文字ずつ対応する。
+      # ⚠ 表に無い文字（`ß` `æ` など）は、Mastodon も畳まない。足さないこと。
+      NON_ASCII_CHARS =
+        'ÀÁÂÃÄÅàáâãäåĀāĂăĄąÇçĆćĈĉĊċČčÐðĎďĐđÈÉÊËèéêëĒēĔĕĖėĘęĚěĜĝĞğĠġĢģĤĥ' \
+          'ĦħÌÍÎÏìíîïĨĩĪīĬĭĮįİıĴĵĶķĸĹĺĻļĽľĿŀŁłÑñŃńŅņŇňŉŊŋÒÓÔÕÖØòóôõöøŌōŎŏ' \
+          'ŐőŔŕŖŗŘřŚśŜŝŞşŠšſŢţŤťŦŧÙÚÛÜùúûüŨũŪūŬŭŮůŰűŲųŴŵÝýÿŶŷŸŹźŻżŽž'.freeze
+      EQUIVALENT_ASCII_CHARS =
+        'AAAAAAaaaaaaAaAaAaCcCcCcCcCcDdDdDdEEEEeeeeEeEeEeEeEeGgGgGgGgHh' \
+          'HhIIIIiiiiIiIiIiIiIiJjKkkLlLlLlLlLlNnNnNnNnnNnOOOOOOooooooOoOo' \
+          'OoRrRrRrSsSsSsSssTtTtTtUUUUuuuuUuUuUuUuUuUuWwYyyYyYZzZzZz'.freeze
+      # Mastodon v5.0.4 の `Tag::HASHTAG_INVALID_CHARS_RE`（`app/models/tag.rb`）の写し (#294)。
+      INVALID_CHARS = /[^[:alnum:]\u0E47-\u0E4E_\u00B7\u30FB\u200c]/
+      private_constant :NON_ASCII_CHARS, :EQUIVALENT_ASCII_CHARS, :INVALID_CHARS
+
       attr_reader :text
 
       def add(word)
@@ -23,8 +37,8 @@ module Ginseng
       # ⚠ **`include?` / `===` は `Set` のまま（格納値との完全一致）。**
       # 🔴 `assert_includes` はこちらを通らない。
       #
-      # ⚠ **Mastodon の ASCII folding（`café` → `cafe`）は写していない。**
-      # アクセント付きのラテン文字のタグは、投稿先が返す名前では当たらない。
+      # ⚠ **`café` と `cafe` は同じと答える (#294)。** Mastodon がタグ名をそう畳んで返すため。
+      # Misskey は畳まないので、2 つを別のタグとして扱うが、答えは投稿先で変えない。
       def member?(tag)
         key = tag_key(normalize(self.class.to_utf8(tag, entry_label)))
         return false if key.empty?
@@ -127,9 +141,16 @@ module Ginseng
       # 🔴🔴 **正規化のあとでもう一度畳む（Codex P2）。** NFKC は畳み方が消す文字を
       # 新しく生む（`Ŀ` → `l·`、`क़` → `क` ＋ヌクタ）。問い合わせの `l·` の `·` は最初の畳みで
       # 消えるのに、格納側の `·` は NFKC のあとで生まれるので残る。畳み直さないと非対称になる。
+      #
+      # 🔴 **NFKC で生まれた使えない文字は、畳み直す前に消す (#294)。** Mastodon は消すが、
+      # `create_tag` は語の途中だと `_` に置き換える（`İstanbul` → `i_stanbul`）。
+      #
+      # ⚠ アクセントを落とすのは最後 (#294)。`create_tag` は英数字の並びを見て `_` を入れるので、
+      # 先に落とすと、出力されるタグと区切りがずれる。
       def tag_key(word)
-        word = create_tag(word).to_s.unicode_normalize(:nfkc).downcase
-        return create_tag(word).to_s.delete_prefix('#')
+        word = create_tag(word).to_s.unicode_normalize(:nfkc).downcase.gsub(INVALID_CHARS, '')
+        word = create_tag(word).to_s.delete_prefix('#')
+        return word.tr(NON_ASCII_CHARS, EQUIVALENT_ASCII_CHARS)
       end
 
       # ⚠ **格納側のキーは覚えておく。** 毎回全要素を畳むと、応答のタグを `member?` で
