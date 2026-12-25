@@ -270,6 +270,41 @@ module Ginseng
         end
       end
 
+      # 🔴 **Mastodon はアクセントを落とした名前を返す (#294)。** `ß` は落とさない。
+      def test_member_ascii_folding
+        {'café' => 'cafe', 'CAFÉ' => 'cafe', "cafe\u0301" => 'cafe', 'Łódź' => 'lodz',
+         'Pokémon Café' => 'pokemon_cafe', 'Café Pokémon' => 'cafepokemon', 'straße' => 'straße'}.each do |stored, name|
+          container = TagContainer.new([stored])
+          [stored, name].each do |query|
+            member = container.member?(query)
+
+            assert_true(member, "#{stored} / #{query}")
+          end
+        end
+        member = TagContainer.new(['straße']).member?('strasse')
+
+        assert_false(member)
+      end
+
+      # 🔴 **NFKC で生まれた使えない文字を、Mastodon は消して返す (#294)。** `_` には置き換えない。
+      def test_member_characters_removed_in_the_middle
+        {'İstanbul' => 'istanbul', "ab\u0958cd" => "ab\u0915cd"}.each do |stored, name|
+          container = TagContainer.new([stored])
+          [stored, name].each do |query|
+            member = container.member?(query)
+
+            assert_true(member, "#{stored} / #{query}")
+          end
+        end
+      end
+
+      # ⚠ 畳むのは `member?` の比較だけ。投稿に出すタグの文字は変えない (#294)。
+      def test_ascii_folding_does_not_change_the_output
+        container = TagContainer.new(['café', 'cafe'])
+
+        assert_equal('#café #cafe', container.to_s)
+      end
+
       # 🔴 **NFKC が畳み方の消す文字を生む場合（Codex P2）。** `Ŀ` は `l·` に、`क़` は
       # `क` ＋ヌクタに分かれ、投稿先はどちらも消した名前を返す。
       def test_member_characters_introduced_by_nfkc
