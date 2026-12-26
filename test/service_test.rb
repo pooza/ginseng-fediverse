@@ -209,7 +209,7 @@ module Ginseng
         end
       end
 
-      # ⚠ 無毒化は名前の長さに上限を持たない。`name` の上限（30 字 × 2）は抽出の都合。
+      # ⚠ 無毒化も抽出も、名前の長さに上限を持たない (#352)。
       def test_escape_sigils_covers_a_name_after_a_long_run
         text = "#1#{'·' * 100}2"
 

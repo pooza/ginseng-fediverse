@@ -76,11 +76,66 @@ module Ginseng
         assert_equal(Set['プリキュア'], TagContainer.scan('#プリキュア・オールスターズ'))
       end
 
-      # 🔴 **名前の繰り返しの上限（30 字 × 2）を外さない (#350)。**外すと、区切りの連なりを並べた
-      # 本文で二次爆発する（`hashtag/name`）。
-      def test_scan_limits_the_length_of_a_name
-        assert_equal(Set["1#{"\u00B7" * 61}2"], TagContainer.scan("#1#{"\u00B7" * 61}2"))
-        assert_equal(Set[], TagContainer.scan("#1#{"\u00B7" * 62}2"))
+      # 🔴 **Mastodon の元の形と、当たる範囲が同じこと (#352)。** 速さのために書き方を変えてあるので、
+      # 元の形（v4.7.2 の `HASHTAG_NAME_PAT` から中黒だけ外したもの）と突き合わせる。
+      # ⚠ 元の形は遅いので、本番では使わない。
+      MASTODON_NAME = "[[:word:]_][[:word:]_\u00B7\u200c]*[[:alpha:]_\u00B7\u200c][[:word:]_\u00B7\u200c]*[[:word:]_]" \
+        '|[[:word:]_]*[[:alpha:]][[:word:]_]*'.freeze
+      MASTODON_RE = /(?<=^|[[:space:]])[#＃](#{MASTODON_NAME})/i
+
+      def test_scan_agrees_with_mastodon
+        chars = ['1', 'a', 'あ', '_', "\u00B7", "\u200c", "\u0301", '-']
+        names = (1..5).flat_map {|n| chars.repeated_permutation(n).map(&:join)}
+        text = names.map {|name| "##{name}"}.join("\n")
+
+        assert_equal(text.scan(MASTODON_RE), text.scan(Parser.hashtag_pattern))
+      end
+
+      # ⚠ ZWNJ が `[[:word:]]` に入らない版（3.4.4 で実測）でも同じこと (#352)。その版は CI に無いので、
+      # 両方の形の ZWNJ を、語字ではない `-` に置き換えて確かめる。
+      def test_scan_agrees_with_mastodon_when_zwnj_is_not_a_word
+        chars = ['1', 'a', '_', "\u00B7", '-', '!']
+        names = (1..6).flat_map {|n| chars.repeated_permutation(n).map(&:join)}
+        text = names.map {|name| "##{name}"}.join("\n")
+        name = Config.instance['/hashtag/name'].gsub('\\u200c', '\\-')
+
+        assert_equal(
+          text.scan(/^#(#{MASTODON_NAME.gsub("\u200c", '\\-')})/i),
+          text.scan(/^#(#{name})/i),
+        )
+      end
+
+      # ⚠ 長い名前を途中で切らない (#352)。以前は 63 字ほどで切れていた。
+      def test_scan_does_not_limit_the_length_of_a_name
+        [
+          'あ' * 200,
+          "#{'1' * 100}a",
+          "#{'1' * 100}_2",
+          "1#{"\u00B7" * 100}2",
+          "a#{"\u00B7b" * 100}",
+        ].each do |name|
+          assert_equal([[name]], "##{name}".scan(MASTODON_RE))
+          assert_equal(Set[name], TagContainer.scan("##{name}\u00B7 \u3042"))
+        end
+      end
+
+      # 🔴 **細工した本文で時間がかからないこと (#352)。** 以前の形は 12KB で 1 秒前後かかり、
+      # `hashtag/timeout`（1 秒）に当たることがあった（いまは各 0.2 秒以下）。
+      def test_scan_is_fast_on_crafted_runs
+        [
+          " #a#{"\u00B7" * 60}" * 5000,
+          " #1#{"\u00B7" * 300}" * 1000,
+          " #1#{"\u0301" * 300}" * 1000,
+          " ##{'1' * 300}" * 1000,
+          " #a#{"\u00B7\u200c" * 300}\u00B7" * 500,
+          " #a#{"\u00B7" * 300_000}",
+          " #1#{"\u0301" * 300_000}",
+        ].each do |text|
+          started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+          TagContainer.scan(text)
+
+          assert_operator(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started, :<, 5, text[0, 5])
+        end
       end
 
       # ⚠ **区切り文字は Mastodon の写し (#275)。** U+00B7（ラテンの中点）と
